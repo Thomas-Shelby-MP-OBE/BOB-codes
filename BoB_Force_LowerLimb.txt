@@ -1,0 +1,219 @@
+% =========================================================
+% BoB Biomechanics - Force Input File
+% Study: Lower Limb Ground Reaction Forces & Joint Kinetics
+% =========================================================
+% This file defines Ground Reaction Forces (GRF) for one
+% complete gait cycle (right limb)
+% All forces in NEWTONS, moments in NEWTON-METERS
+% Body weight assumed: 70 kg (adjust BW below)
+% =========================================================
+
+function [t, forces] = BoB_Force_LowerLimb()
+
+% ---------------------------------------------------------
+% SUBJECT PARAMETERS (adjust as needed)
+% ---------------------------------------------------------
+body_mass   = 70;        % kg
+g           = 9.81;      % m/s^2
+BW          = body_mass * g;   % Body Weight in Newtons (~686 N)
+
+% ---------------------------------------------------------
+% TIME & GAIT CYCLE SETUP
+% ---------------------------------------------------------
+gait_cycle_duration = 1.1;       % seconds
+sampling_rate       = 100;        % Hz
+n_samples           = gait_cycle_duration * sampling_rate;
+t  = linspace(0, gait_cycle_duration, n_samples);
+gc = linspace(0, 100, n_samples);  % gait cycle %
+
+% ---------------------------------------------------------
+% STANCE PHASE DEFINITION
+% Stance = 0% to 60% of gait cycle
+% Swing  = 60% to 100% of gait cycle
+% ---------------------------------------------------------
+stance_mask = gc <= 60;   % logical mask for stance phase
+
+% =========================================================
+% GROUND REACTION FORCES (GRF)
+% =========================================================
+
+% ---------------------------------------------------------
+% 1. VERTICAL GRF (Fz) - "Double hump" pattern
+%    - 1st peak: ~110-120% BW at ~15% GC (loading response)
+%    - Valley:   ~80% BW at ~30% GC (mid-stance)
+%    - 2nd peak: ~110-120% BW at ~50% GC (terminal stance / push-off)
+%    - Zero during swing phase
+% ---------------------------------------------------------
+Fz = zeros(1, n_samples);
+
+% Generate double hump only during stance phase
+gc_stance = linspace(0, 100, sum(stance_mask));  % 0-100% within stance
+
+% Double hump formula
+hump1 = 1.15 * BW * sin(pi * gc_stance / 100).^0.7;
+hump2 = 0.20 * BW * sin(2*pi * gc_stance / 100);
+Fz_stance = hump1 - hump2;
+
+% Ensure Fz starts and ends at zero (heel strike & toe off)
+Fz_stance = Fz_stance .* sin(pi * gc_stance / 100);
+Fz_stance = max(0, Fz_stance);  % no negative vertical GRF
+
+Fz(stance_mask) = Fz_stance;
+
+% ---------------------------------------------------------
+% 2. ANTERIOR-POSTERIOR GRF (Fy)
+%    - Braking force (negative) in early stance (~-20% BW)
+%    - Propulsion force (positive) in late stance (~+20% BW)
+%    - Zero at mid-stance and during swing
+% ---------------------------------------------------------
+Fy = zeros(1, n_samples);
+gc_stance_norm = linspace(-1, 1, sum(stance_mask));  % normalised -1 to 1
+
+Fy_stance = 0.20 * BW * sin(pi * gc_stance_norm);   % braking then propulsion
+Fy(stance_mask) = Fy_stance;
+
+% ---------------------------------------------------------
+% 3. MEDIAL-LATERAL GRF (Fx)
+%    - Smaller magnitude (~5-10% BW)
+%    - Lateral force in early stance, medial in late stance
+% ---------------------------------------------------------
+Fx = zeros(1, n_samples);
+Fx_stance = 0.07 * BW * sin(pi * gc_stance / 100) .* cos(pi * gc_stance / 50);
+Fx(stance_mask) = Fx_stance;
+
+% =========================================================
+% JOINT MOMENTS (Inverse Dynamics Results)
+% =========================================================
+
+% ---------------------------------------------------------
+% 4. HIP JOINT MOMENT (sagittal plane) - Nm
+%    - Extensor moment in early stance
+%    - Flexor moment in late stance / swing
+% ---------------------------------------------------------
+hip_moment = zeros(1, n_samples);
+hip_moment_stance = 0.9 * BW * 0.1 * sin(pi * gc_stance / 100);  % ~0.9 Nm/kg
+hip_moment(stance_mask) = hip_moment_stance;
+% Swing phase hip flexor moment
+hip_moment(~stance_mask) = 0.3 * BW * 0.1 * sin(pi * (gc(~stance_mask)-60) / 40);
+
+% ---------------------------------------------------------
+% 5. KNEE JOINT MOMENT (sagittal plane) - Nm
+%    - Extensor moment during loading response
+%    - Flexor moment during push-off
+% ---------------------------------------------------------
+knee_moment = zeros(1, n_samples);
+knee_moment_stance = 0.6 * BW * 0.1 * sin(2*pi * gc_stance / 100) ...
+                   + 0.3 * BW * 0.1 * sin(pi * gc_stance / 100);
+knee_moment(stance_mask) = knee_moment_stance;
+
+% ---------------------------------------------------------
+% 6. ANKLE JOINT MOMENT (sagittal plane) - Nm
+%    - Plantarflexor moment throughout stance (dominant)
+%    - Peak at ~50% GC (push-off)
+% ---------------------------------------------------------
+ankle_moment = zeros(1, n_samples);
+ankle_moment_stance = 1.5 * BW * 0.1 * (sin(pi * gc_stance / 100)).^2;
+ankle_moment(stance_mask) = ankle_moment_stance;
+
+% =========================================================
+% JOINT POWERS (Watts)
+% Power = Moment x Angular Velocity
+% =========================================================
+hip_power   = hip_moment   .* (diff([0, hip_moment])   * sampling_rate);
+knee_power  = knee_moment  .* (diff([0, knee_moment])  * sampling_rate);
+ankle_power = ankle_moment .* (diff([0, ankle_moment]) * sampling_rate);
+
+% =========================================================
+% OUTPUT STRUCTURE
+% =========================================================
+forces.time       = t;
+forces.gait_cycle = gc;
+forces.BW         = BW;
+
+% Ground Reaction Forces (N)
+forces.GRF.vertical          = Fz;
+forces.GRF.anterior_posterior = Fy;
+forces.GRF.medial_lateral     = Fx;
+
+% Joint Moments (Nm)
+forces.moments.hip   = hip_moment;
+forces.moments.knee  = knee_moment;
+forces.moments.ankle = ankle_moment;
+
+% Joint Powers (W)
+forces.powers.hip   = hip_power;
+forces.powers.knee  = knee_power;
+forces.powers.ankle = ankle_power;
+
+% =========================================================
+% VISUALISATION
+% =========================================================
+figure('Name', 'Lower Limb Forces - Gait Cycle', ...
+       'NumberTitle', 'off', 'Color', 'white');
+
+% --- GRF Plot ---
+subplot(3,2,1)
+plot(gc, Fz/BW, 'b-', 'LineWidth', 2)
+xlabel('Gait Cycle (%)'); ylabel('Force (BW)')
+title('Vertical GRF (Fz)')
+xline(60, '--r', 'Toe Off'); grid on; xlim([0 100])
+
+subplot(3,2,2)
+plot(gc, Fy/BW, 'r-', 'LineWidth', 2)
+hold on; yline(0, '--k');
+xlabel('Gait Cycle (%)'); ylabel('Force (BW)')
+title('Anterior(+) / Posterior(-) GRF')
+xline(60, '--r', 'Toe Off'); grid on; xlim([0 100])
+
+% --- Joint Moments ---
+subplot(3,2,3)
+plot(gc, hip_moment, 'b-', 'LineWidth', 2)
+hold on; yline(0, '--k');
+xlabel('Gait Cycle (%)'); ylabel('Moment (Nm)')
+title('Hip Joint Moment'); grid on; xlim([0 100])
+
+subplot(3,2,4)
+plot(gc, knee_moment, 'r-', 'LineWidth', 2)
+hold on; yline(0, '--k');
+xlabel('Gait Cycle (%)'); ylabel('Moment (Nm)')
+title('Knee Joint Moment'); grid on; xlim([0 100])
+
+subplot(3,2,5)
+plot(gc, ankle_moment, 'g-', 'LineWidth', 2)
+xlabel('Gait Cycle (%)'); ylabel('Moment (Nm)')
+title('Ankle Joint Moment'); grid on; xlim([0 100])
+
+subplot(3,2,6)
+plot(gc, ankle_power, 'g-', gc, knee_power, 'r-', gc, hip_power, 'b-', 'LineWidth', 2)
+hold on; yline(0, '--k');
+xlabel('Gait Cycle (%)'); ylabel('Power (W)')
+title('Joint Powers')
+legend('Ankle','Knee','Hip'); grid on; xlim([0 100])
+
+sgtitle('Lower Limb Gait Analysis - Forces & Moments', 'FontSize', 14, 'FontWeight', 'bold')
+
+% =========================================================
+% EXPORT TO CSV (for BoB import)
+% =========================================================
+output_table = table(t', gc', Fz', Fy', Fx', ...
+                     hip_moment', knee_moment', ankle_moment', ...
+                     hip_power', knee_power', ankle_power', ...
+    'VariableNames', { ...
+        'Time_s', 'GaitCycle_pct', ...
+        'GRF_Vertical_N', 'GRF_AntPost_N', 'GRF_MedLat_N', ...
+        'Hip_Moment_Nm', 'Knee_Moment_Nm', 'Ankle_Moment_Nm', ...
+        'Hip_Power_W', 'Knee_Power_W', 'Ankle_Power_W'});
+
+writetable(output_table, 'BoB_Force_LowerLimb_Output.csv');
+disp('Force data exported to: BoB_Force_LowerLimb_Output.csv');
+
+% Print summary
+fprintf('\n--- FORCE SUMMARY (Body Weight = %.1f N) ---\n', BW);
+fprintf('Peak Vertical GRF     : %.1f N (%.0f%% BW)\n', max(Fz), max(Fz)/BW*100);
+fprintf('Peak Braking Force    : %.1f N (%.0f%% BW)\n', min(Fy), min(Fy)/BW*100);
+fprintf('Peak Propulsive Force : %.1f N (%.0f%% BW)\n', max(Fy), max(Fy)/BW*100);
+fprintf('Peak Ankle Moment     : %.2f Nm\n', max(ankle_moment));
+fprintf('Peak Knee Moment      : %.2f Nm\n', max(knee_moment));
+fprintf('Peak Hip Moment       : %.2f Nm\n', max(hip_moment));
+
+end

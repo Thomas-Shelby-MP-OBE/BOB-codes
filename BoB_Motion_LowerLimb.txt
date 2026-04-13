@@ -1,0 +1,143 @@
+% =========================================================
+% BoB Biomechanics - Motion Input File
+% Study: Lower Limb Motion, Joint Angles & Gait Parameters
+% =========================================================
+% This file defines joint angles for one complete gait cycle
+% All angles in DEGREES, time in SECONDS
+% Covers: Hip, Knee, Ankle (sagittal plane - primary gait plane)
+% =========================================================
+
+function [t, joint_angles] = BoB_Motion_LowerLimb()
+
+% ---------------------------------------------------------
+% GAIT CYCLE PARAMETERS
+% ---------------------------------------------------------
+gait_cycle_duration = 1.1;       % seconds (average normal gait ~1.1s)
+sampling_rate       = 100;        % Hz
+n_samples           = gait_cycle_duration * sampling_rate;
+t = linspace(0, gait_cycle_duration, n_samples);  % time vector
+
+% ---------------------------------------------------------
+% NORMALISED GAIT CYCLE (0 to 100%)
+% ---------------------------------------------------------
+gc = linspace(0, 100, n_samples);  % gait cycle percentage (0-100%)
+
+% =========================================================
+% JOINT ANGLE DEFINITIONS (Sagittal Plane)
+% Based on standard Winter (2009) gait data
+% Positive = Flexion, Negative = Extension
+% =========================================================
+
+% ---------------------------------------------------------
+% 1. HIP JOINT ANGLE (degrees)
+%    - Flex at heel strike (~25 deg)
+%    - Extend through stance (~-10 deg at terminal stance)
+%    - Flex again in swing (~30 deg)
+% ---------------------------------------------------------
+hip_angle = 25*sin(2*pi*(gc - 0)/100) ...
+          - 10*sin(4*pi*(gc - 10)/100) ...
+          + 5*cos(2*pi*(gc - 5)/100);
+
+% Smooth and scale to physiological range [-15, 35] degrees
+hip_angle = 12 * sin(2*pi*gc/100 - 0.3) + 8;
+
+% ---------------------------------------------------------
+% 2. KNEE JOINT ANGLE (degrees)
+%    - Near full extension at heel strike (~5 deg)
+%    - Loading response flex (~20 deg)
+%    - Extension at mid-stance (~5 deg)
+%    - Swing phase flex (~65 deg peak)
+% ---------------------------------------------------------
+knee_angle = 5  + 15*sin(2*pi*gc/100) ...
+               + 45*sin(pi*(gc - 50)/100).^2 .* (gc > 50);
+
+% Scale to physiological range [0, 65] degrees
+knee_angle = 30*(1 - cos(2*pi*gc/100)) / 2 ...
+           + 35*(sin(pi*gc/100)).^3;
+knee_angle = max(0, min(knee_angle, 70));  % clamp 0-70 deg
+
+% ---------------------------------------------------------
+% 3. ANKLE JOINT ANGLE (degrees)
+%    - Plantarflexion at heel strike (~-5 deg)
+%    - Dorsiflexion at mid-stance (~10 deg)
+%    - Push-off plantarflexion (~-20 deg)
+%    - Dorsiflexion in swing (~5 deg)
+% ---------------------------------------------------------
+ankle_angle = -5*cos(2*pi*gc/100) ...
+            + 10*sin(pi*gc/100) ...
+            - 15*sin(2*pi*(gc - 55)/100) .* (gc > 45 & gc < 75);
+
+% ---------------------------------------------------------
+% 4. PELVIS TILT (degrees) - optional but useful for gait
+%    - Anterior tilt during loading (~4 deg)
+%    - Posterior during terminal stance (~-2 deg)
+% ---------------------------------------------------------
+pelvis_tilt = 3*sin(2*pi*gc/100) + 1;
+
+% =========================================================
+% OUTPUT STRUCTURE
+% =========================================================
+joint_angles.time        = t;
+joint_angles.gait_cycle  = gc;
+
+% Lower limb angles (degrees)
+joint_angles.hip_flexion_extension   = hip_angle;
+joint_angles.knee_flexion_extension  = knee_angle;
+joint_angles.ankle_dorsi_plantar     = ankle_angle;
+joint_angles.pelvis_tilt             = pelvis_tilt;
+
+% ---------------------------------------------------------
+% GAIT PARAMETERS (scalar values)
+% ---------------------------------------------------------
+joint_angles.gait_params.cadence           = 110;     % steps/min (normal ~100-120)
+joint_angles.gait_params.stride_length     = 1.4;     % meters
+joint_angles.gait_params.step_length       = 0.7;     % meters
+joint_angles.gait_params.walking_speed     = 1.3;     % m/s (normal ~1.2-1.4)
+joint_angles.gait_params.stance_phase_pct  = 60;      % % of gait cycle
+joint_angles.gait_params.swing_phase_pct   = 40;      % % of gait cycle
+joint_angles.gait_params.double_support_pct= 10;      % % of gait cycle
+
+% =========================================================
+% VISUALISATION
+% =========================================================
+figure('Name', 'Lower Limb Joint Angles - Gait Cycle', ...
+       'NumberTitle', 'off', 'Color', 'white');
+
+subplot(3,1,1)
+plot(gc, hip_angle, 'b-', 'LineWidth', 2)
+hold on; yline(0, '--k', 'LineWidth', 0.8);
+xlabel('Gait Cycle (%)'); ylabel('Angle (deg)')
+title('Hip Flexion(+) / Extension(-)')
+legend('Hip Angle'); grid on; xlim([0 100])
+
+subplot(3,1,2)
+plot(gc, knee_angle, 'r-', 'LineWidth', 2)
+xlabel('Gait Cycle (%)'); ylabel('Angle (deg)')
+title('Knee Flexion')
+legend('Knee Angle'); grid on; xlim([0 100])
+
+subplot(3,1,3)
+plot(gc, ankle_angle, 'g-', 'LineWidth', 2)
+hold on; yline(0, '--k', 'LineWidth', 0.8);
+xlabel('Gait Cycle (%)'); ylabel('Angle (deg)')
+title('Ankle Dorsiflexion(+) / Plantarflexion(-)')
+legend('Ankle Angle'); grid on; xlim([0 100])
+
+sgtitle('Lower Limb Gait Analysis - Joint Angles', 'FontSize', 14, 'FontWeight', 'bold')
+
+% =========================================================
+% EXPORT TO CSV (for BoB import)
+% =========================================================
+output_table = table(t', gc', hip_angle', knee_angle', ankle_angle', pelvis_tilt', ...
+    'VariableNames', {'Time_s', 'GaitCycle_pct', ...
+                      'Hip_FlexExt_deg', 'Knee_Flex_deg', ...
+                      'Ankle_DorsiPlantar_deg', 'Pelvis_Tilt_deg'});
+
+writetable(output_table, 'BoB_Motion_LowerLimb_Output.csv');
+disp('Motion data exported to: BoB_Motion_LowerLimb_Output.csv');
+
+% Print gait parameters
+disp('--- GAIT PARAMETERS ---');
+disp(joint_angles.gait_params);
+
+end
